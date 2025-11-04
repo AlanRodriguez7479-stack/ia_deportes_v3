@@ -1,126 +1,101 @@
-import React, { useState, useEffect } from 'react';
-import * as tmImage from '@teachablemachine/image';
-import { useAuth } from '../context/AuthContext'; // Importamos el auth para el token
-
-// --- ¡PEGA TU ENLACE AQUÍ! ---
-const URL = "https://teachablemachine.withgoogle.com/models/jURl3bz3Q/"; 
-// Ejemplo: "https://teachablemachine.withgoogle.com/models/aBcDeFgHi/"
+import React, { useState } from 'react';
 
 function AiClassifier() {
-  // Estados para el modelo, la imagen y las predicciones
-  const [model, setModel] = useState(null);
   const [imageURL, setImageURL] = useState(null);
   const [predictions, setPredictions] = useState([]);
   const [loading, setLoading] = useState(false);
-  const auth = useAuth(); // Obtenemos el contexto de autenticación
+  const [error, setError] = useState(null);
 
-  // Cargar el modelo (solo una vez)
-  useEffect(() => {
-    const loadModel = async () => {
-      if (!auth.token) return; // No cargues el modelo si no estás logueado
-
-      setLoading(true);
-      const modelURL = URL + "model.json";
-      const metadataURL = URL + "metadata.json";
-
-      try {
-        // Cargamos el modelo desde el enlace
-        const loadedModel = await tmImage.load(modelURL, metadataURL);
-        setModel(loadedModel);
-        console.log("Modelo de IA cargado exitosamente.");
-      } catch (error) {
-        console.error("Error al cargar el modelo:", error);
-        setPredictions([{ className: "Error", probability: "No se pudo cargar el modelo" }]);
-      } finally {
-        setLoading(false);
-      }
-    };
-    loadModel();
-  }, [auth.token]); // Se ejecuta cuando el token cambia (al iniciar sesión)
-
-  // Función cuando el usuario sube un archivo
   const handleImageUpload = (event) => {
     const file = event.target.files[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        setImageURL(reader.result); // Guardamos la URL de la imagen para mostrarla
-        setPredictions([]); // Limpiamos predicciones anteriores
-      };
-      reader.readAsDataURL(file);
-    }
+    if (!file) return;
+
+    setError(null);
+    setPredictions([]);
+    const reader = new FileReader();
+
+    reader.onloadend = () => {
+      const base64Image = reader.result.split(',')[1];
+      setImageURL(reader.result);
+      classifyImage(base64Image);
+    };
+
+    reader.readAsDataURL(file);
   };
 
-  // Función para clasificar la imagen
-  const classifyImage = async () => {
-    if (!model || !imageURL) {
-      alert("Por favor, carga el modelo y una imagen primero.");
-      return;
-    }
-
+  // llama al backend (FastAPI)
+  const classifyImage = (base64Image) => {
     setLoading(true);
-    const imageElement = document.getElementById("uploaded-image");
 
-    try {
-      // Hacemos la predicción
-      const prediction = await model.predict(imageElement);
-      setPredictions(prediction); // Guardamos los resultados
-    } catch (error) {
-      console.error("Error al predecir:", error);
-      setPredictions([{ className: "Error", probability: "No se pudo clasificar" }]);
-    } finally {
-      setLoading(false);
-    }
+    const fetchURL = process.env.REACT_APP_BACKEND_URL + "/classify"; 
+
+    const requestOptions = {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        "image_base64": base64Image 
+      })
+    };
+
+    fetch(fetchURL, requestOptions)
+      .then(response => {
+        if (!response.ok) {
+          return response.json().then(err => {
+            throw new Error(err.detail || "Error en el servidor");
+          });
+        }
+        return response.json();
+      })
+      .then(data => {
+        if (data.status.code === 10000) {
+          setPredictions(data.outputs[0].data.concepts);
+        } else {
+          setError("Error de la API de Clarifai: " + data.status.description);
+        }
+      })
+      .catch(err => {
+        console.error("Error de Fetch:", err);
+        setError(err.message || "Error: No se pudo conectar con el servidor.");
+      })
+      .finally(() => {
+        setLoading(false);
+      });
   };
-
-  // Si no hay token, no mostramos nada
-  if (!auth.token) {
-    return <p>Debes iniciar sesión para usar la IA.</p>;
-  }
 
   return (
     <article>
-      <h2>Clasificador de Imágenes (IA)</h2>
-
-      {/* Mostramos el estado de carga del modelo */}
-      {loading && !imageURL && <p>Cargando modelo de IA... <progress></progress></p>}
+      <h2>Clasificador General de IA (vía Backend)</h2>
+      <p>Sube una imagen y la IA te dirá qué ve.</p>
 
       <input 
         type="file" 
         accept="image/*" 
         onChange={handleImageUpload} 
+        disabled={loading}
       />
 
-      {/* Mostramos la imagen que el usuario subió */}
+      {loading && <p>Clasificando... <progress></progress></p>}
+      {error && <p style={{ color: 'var(--pico-color-invalid)' }}>{error}</p>}
+
       {imageURL && (
         <div style={{ margin: '20px 0' }}>
-          <img 
-            id="uploaded-image" 
-            src={imageURL} 
-            alt="Para clasificar" 
-            width="300" 
-            crossOrigin="anonymous" // Necesario para que el modelo la lea
-          />
+          <img src={imageURL} alt="Para clasificar" width="300" />
         </div>
       )}
 
-      {/* Botón para clasificar */}
-      {imageURL && (
-        <button onClick={classifyImage} disabled={loading}>
-          {loading ? "Clasificando..." : "Clasificar Imagen"}
-        </button>
-      )}
-
-      {/* Resultados de la predicción */}
       {predictions.length > 0 && (
         <div style={{ marginTop: '20px' }}>
           <h4>Resultados:</h4>
           <ul>
-            {predictions.map((p, i) => (
-              <li key={i}>
-                <strong>{p.className}:</strong> {(p.probability * 100).toFixed(2)}%
-              </li>
-            ))}
+            {predictions
+              .filter(p => p.value > 0.90)
+              .map((p) => (
+                <li key={p.id}>
+                  <strong>{p.name}:</strong> {(p.value * 100).toFixed(1)}%
+                </li>
+              ))}
           </ul>
         </div>
       )}

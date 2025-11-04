@@ -12,7 +12,7 @@ function Login() {
     event.preventDefault(); 
     setError(''); 
 
-    axios.post('http://127.0.0.1:8000/login', {
+    axios.post(process.env.REACT_APP_BACKEND_URL + '/login', {
         username: username,
         password: password
     })
@@ -26,7 +26,6 @@ function Login() {
   };
 
   return (
-    // Usamos <article> para que Pico lo muestre como una "tarjeta"
     <article style={{ maxWidth: '400px', margin: 'auto' }}>
       <h2>Iniciar Sesión</h2>
       <form onSubmit={handleSubmit}>
@@ -50,7 +49,7 @@ function Login() {
 
         {error && <small style={{ color: 'var(--pico-color-invalid)' }}>{error}</small>}
 
-        <button typeT="submit" style={{ marginTop: '10px' }}>Entrar</button>
+        <button type="submit" style={{ marginTop: '10px' }}>Entrar</button>
       </form>
     </article>
   );

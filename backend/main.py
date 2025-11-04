@@ -1,12 +1,15 @@
+import os
 from fastapi import FastAPI, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel # ### 1. Importamos BaseModel
+from pydantic import BaseModel
+import httpx 
 
-# --- Configuración de la App y CORS (esto queda igual) ---
 app = FastAPI()
 
+FRONTEND_URL = os.environ.get("FRONTEND_URL", "http://localhost:3000")
+
 origins = [
-    "http://localhost:3000",
+    FRONTEND_URL,
 ]
 
 app.add_middleware(
@@ -17,24 +20,22 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# ### 2. Definimos una base de datos de usuarios "dummy" (falsa) ###
-# En un proyecto real, esto estaría en una base de datos.
-# La contraseña es "123"
-fake_user_db = {
-    "user": {
-        "username": "user",
-        "password": "123", # ¡En un proyecto real, la contraseña NUNCA se guarda en texto plano!
-        "full_name": "Usuario de Prueba"
-    }
-}
+# Claves de Clarifai 
+YOUR_CLARIFAI_USER_ID = "20y1bvscng1e" 
+YOUR_CLARIFAI_APP_ID = "IA_Deportes" 
+YOUR_CLARIFAI_API_KEY = "75f75bc894734c11a0809ff73dba8aea"
+MODEL_ID = "general-image-recognition"
 
-# ### 3. Creamos un "modelo" de Pydantic ###
-# Esto le dice a FastAPI cómo debe lucir el JSON que React le enviará.
 class UserLogin(BaseModel):
     username: str
     password: str
 
-# --- Endpoints (Rutas) ---
+class ImagePayload(BaseModel):
+    image_base64: str
+
+fake_user_db = {
+    "user": { "username": "user", "password": "123", "full_name": "Usuario de Prueba"}
+}
 
 @app.get("/")
 def read_root():
@@ -44,23 +45,51 @@ def read_root():
 def test_route():
     return {"message": "¡Conexión exitosa desde el Backend!"}
 
-# ### 4. NUEVO ENDPOINT DE LOGIN (POST) ###
 @app.post("/login")
 def login(user_login: UserLogin):
-    # Buscamos si el usuario existe en nuestra DB falsa
     user_in_db = fake_user_db.get(user_login.username)
 
-    # Si no existe O la contraseña es incorrecta
     if not user_in_db or user_in_db["password"] != user_login.password:
-        # Enviamos un error 401 (No Autorizado)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Usuario o contraseña incorrectos"
         )
 
-    # Si el login es exitoso...
-    # Por ahora, solo devolvemos un token falso y un mensaje.
     return {
         "message": "Login exitoso!",
-        "token": "token_falso_123456789" 
+        "token": "token_falso_jwt_12345" 
     }
+
+@app.post("/classify")
+async def classify_image(payload: ImagePayload):
+    fetch_url = f"https://api.clarifai.com/v2/users/clarifai/apps/main/models/{MODEL_ID}/outputs"
+
+    headers = {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+        'Authorization': 'Key ' + YOUR_CLARIFAI_API_KEY
+    }
+
+    raw_body = {
+        "inputs": [
+            { "data": { "image": { "base64": payload.image_base64 } } }
+        ]
+    }
+
+    try:
+        async with httpx.AsyncClient() as client:
+            response = await client.post(fetch_url, json=raw_body, headers=headers, timeout=30.0)
+
+            response.raise_for_status() 
+
+            data = response.json()
+
+            if data["status"]["code"] != 10000:
+                raise HTTPException(status_code=500, detail=f"Error de la API de Clarifai: {data['status']['description']}")
+
+            return data
+
+    except httpx.HTTPStatusError as e:
+        raise HTTPException(status_code=e.response.status_code, detail=f"Error de Clarifai: {e.response.text}")
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Error interno del servidor: {str(e)}")

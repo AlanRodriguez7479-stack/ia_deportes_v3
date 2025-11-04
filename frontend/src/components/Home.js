@@ -1,15 +1,13 @@
-import React, { useState, useEffect } from 'react';
 import axios from 'axios';
+import { useEffect, useState } from 'react';
 
-// 1. Importa tu nuevo componente de IA
 import AiClassifier from './AiClassifier';
 
 function Home() {
   const [message, setMessage] = useState("Cargando...");
 
   useEffect(() => {
-    // (Esta llamada al backend sigue igual)
-    axios.get('http://127.0.0.1:8000/test')
+    axios.get(process.env.REACT_APP_BACKEND_URL + '/test')
       .then(response => {
         setMessage(response.data.message);
       })

@@ -9,7 +9,7 @@ function App() {
   const auth = useAuth();
 
   return (
-    // Usamos la clase "container" de Pico para centrar
+    
     <div className="App" style={{ padding: '20px' }}>
       <header>
         <h1 style={{ textAlign: 'center' }}>Proyecto Deportes</h1>
